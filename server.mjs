@@ -1,0 +1,22 @@
+import http from 'node:http';
+import {readFile,stat} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('./',import.meta.url));
+const host='127.0.0.1',port=Number(process.env.PORT||8765),MAX=20*1024*1024;
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.xml':'application/xml; charset=utf-8','.svg':'image/svg+xml','.json':'application/json'};
+const files=new Set(['/index.html','/src/main.js','/src/portal.js','/src/portal.html','/src/portal.css','/src/workbook.js','/src/export.js','/src/styles.xml']);
+function validHost(h){return h==='docs.google.com'||h==='drive.google.com'||h.endsWith('.googleusercontent.com');}
+function target(link){let u=new URL(link),m=u.pathname.match(/^\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/.*)?$/);if(u.origin!=='https://docs.google.com'||!m)throw Error('Link inválido do Google Sheets.');let d=new URL('https://docs.google.com/spreadsheets/d/'+m[1]+'/export');d.searchParams.set('format','xlsx');d.searchParams.set('_lunares',String(Date.now()));if(u.searchParams.has('resourcekey'))d.searchParams.set('resourcekey',u.searchParams.get('resourcekey'));return d;}
+async function download(link){let u=target(link),resp,signal=AbortSignal.timeout(40000);for(let i=0;i<8;i++){if(u.protocol!=='https:'||u.username||u.password||!validHost(u.hostname))throw Error('Redirecionamento não permitido; a exportação pode exigir login.');resp=await fetch(u,{redirect:'manual',cache:'no-store',signal,headers:{'Accept':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Cache-Control':'no-cache, no-store','User-Agent':'LunaresLocal/24'}});if(resp.status>=300&&resp.status<400){let to=resp.headers.get('location');await resp.body?.cancel();if(!to)throw Error('Redirecionamento sem destino.');u=new URL(to,u);continue;}break;}
+if(!resp?.ok||resp.status>=300||/text\/html/i.test(resp.headers.get('content-type')||''))throw Error('Google não retornou XLSX. Confira a exportação e as permissões.');const chunks=[];let size=0;for await(const c of resp.body){size+=c.length;if(size>MAX)throw Error('Planilha maior que 20 MB.');chunks.push(Buffer.from(c));}let bytes=Buffer.concat(chunks);if(bytes.length<4||bytes.readUInt32LE(0)!==0x04034b50)throw Error('O Google não retornou XLSX válido.');return {bytes,headers:Object.fromEntries(['Date','Age','Last-Modified','ETag'].filter(k=>resp.headers.has(k)).map(k=>[k,resp.headers.get(k)]))};}
+const server=http.createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Lunares-Version','V24 Estático');res.on('error',()=>{});try{
+if(req.headers.host!==`${host}:${port}`&&req.headers.host!==`localhost:${port}`){res.writeHead(403);return res.end('Acesso local apenas.');}
+if(req.method!=='GET'){res.writeHead(405);return res.end('Somente GET.');}
+const u=new URL(req.url,`http://${host}:${port}`);
+if(u.pathname==='/api/version'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({version:'V24 Estático'}));}
+if(u.pathname==='/api/workbook-bytes'){if(req.headers['sec-fetch-site']==='cross-site'){res.writeHead(403);return res.end('Acesso local apenas.');}let {bytes,headers}=await download(u.searchParams.get('url')||'');if(res.destroyed)return;res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Length':bytes.length,...headers});return res.end(bytes);}
+const name=u.pathname==='/'?'/index.html':u.pathname;if(!files.has(name)){res.writeHead(404);return res.end('Arquivo não encontrado.');}
+const file=path.resolve(root,'.'+decodeURIComponent(name));if(!file.startsWith(root)){res.writeHead(403);return res.end();}if(!(await stat(file)).isFile())throw Error('Arquivo não encontrado.');const bytes=await readFile(file);res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.end(bytes);
+}catch(e){if(!res.destroyed&&!res.headersSent){res.writeHead(req.url.startsWith('/api/')?502:404,{'Content-Type':'text/plain; charset=utf-8'});res.end(e.message);}}});
+server.listen(port,host,()=>console.log(`Lunares V24 Estático — http://${host}:${port}/`));server.on('error',e=>{console.error('Não foi possível iniciar o portal:',e.message);process.exitCode=1;});

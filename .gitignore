@@ -1,0 +1,8 @@
+node_modules/
+dist/
+site/
+.idea/
+*.xlsx
+*.xls
+*.csv
+.env*
