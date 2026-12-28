@@ -18,7 +18,7 @@ jobs:
       - name: Preparar arquivos estáticos
         run: |
           mkdir -p site
-          cp index.html site/
+          cp index.html consulta.html site/
           cp -r src site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
