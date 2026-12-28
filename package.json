@@ -1,12 +1,12 @@
 {
   "name": "lunares-portal",
-  "version": "24.1.0",
+  "version": "24.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check src/main.js && node --check src/portal.js && node --check src/workbook.js && node --check src/export.js"
+    "check": "node --check server.mjs && node --check src/main.js && node --check src/portal.js && node --check src/workbook.js && node --check src/export.js && node --check src/supabase.js && node --check src/supabase-config.js"
   },
   "engines": {
     "node": ">=18"
